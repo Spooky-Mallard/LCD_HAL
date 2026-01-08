@@ -1,4 +1,4 @@
-use arduino_hal::{delay_ns,hal::port::Dynamic, port::{Pin, mode::Output}};
+use arduino_hal::{delay_ms, delay_ns, hal::port::Dynamic, port::{Pin, mode::Output}};
 
 mod lcd{}
 use crate::lcd::LcdTransport;
@@ -18,7 +18,19 @@ impl SerialTransfer {
         ser_clk: Pin<Output, Dynamic>
     )-> Self
     {
-        Self { command: 0, serial_pin, str_clk, ser_clk }
+        let mut instance = Self { 
+            command: 0, 
+            serial_pin, 
+            str_clk, 
+            ser_clk 
+        };
+        
+        // Initialize pins to known state
+        instance.serial_pin.set_low();
+        instance.str_clk.set_low();
+        instance.ser_clk.set_low();
+        
+        instance
     }
 }
 
@@ -30,32 +42,37 @@ impl LcdTransport for SerialTransfer{
 
     fn setup_data(&mut self, nibble: u8) {
         let ctr_bits =  self.command & 0xC0; // 0b 1100 000 (This is to Isolate the 1st 2 bits)
-        self.command = ctr_bits | nibble ;
+        self.command = ctr_bits | nibble << 2 ;
 
         for bit in 0..8{
             let lsb = (self.command >> bit) & 0x01;
             
-            if (lsb == 1) {self.serial_pin.set_high();} else {self.serial_pin.set_low();}
+            if lsb == 1 {
+                self.serial_pin.set_high();
+            } else {
+                self.serial_pin.set_low();
+            }
+            
             delay_ns(48);
             self.ser_clk.set_high();
-            delay_ns(20);
+            delay_ns(48);
             self.ser_clk.set_low();
         }
         delay_ns(48);
         self.str_clk.set_high();
-        delay_ns(20);
+        delay_ns(48);
         self.str_clk.set_low();
     }
 
     fn pulse_enable(&mut self) {
         let rs_bit = (self.command & 0x80) >> 6; // 0b 1000 0000 (This is to isolate the 1st bit)
-        let nibble = self.command & 0x3C; // 0b 0011 1100 (This isolates the bit5 to bit 2)
+        let nibble = (self.command & 0x3C) >> 2; // 0b 0011 1100 (This isolates the bit5 to bit 2)
         self.command = (rs_bit | 0x01) << 6;
-        self.send_data(nibble);
+        self.setup_data(nibble);
         self.command = rs_bit << 6;
-        delay_ns(18);
-        self.send_data(nibble);
-        delay_ns(450);
+        delay_ns(230);
+        self.setup_data(nibble);
+        delay_ns(230);
         
     }
 
